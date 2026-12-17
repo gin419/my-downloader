@@ -24,6 +24,7 @@ final class SettingsStoreTests: XCTestCase {
     func testSaveLoadRoundtrip() {
         let store = freshStore()
         var saved = sampleFallback()
+        saved.autoDetectXProfile = false
         saved.cookieBrowser = .chrome
         saved.cookieBrowserProfile = "Profile 2"
         saved.youtubeFormat = .audioOnly
@@ -38,6 +39,7 @@ final class SettingsStoreTests: XCTestCase {
         store.save(saved)
 
         let loaded = store.load(fallback: sampleFallback())
+        XCTAssertFalse(loaded.autoDetectXProfile)
         XCTAssertEqual(loaded.cookieBrowser, .chrome)
         XCTAssertEqual(loaded.cookieBrowserProfile, "Profile 2")
         XCTAssertEqual(loaded.youtubeFormat, .audioOnly)
@@ -53,6 +55,7 @@ final class SettingsStoreTests: XCTestCase {
 
     func testEmptyDefaultsUseFallback() {
         let loaded = freshStore().load(fallback: sampleFallback())
+        XCTAssertTrue(loaded.autoDetectXProfile)
         XCTAssertEqual(loaded.cookieBrowser, .safari)
         XCTAssertEqual(loaded.maxConcurrent, 2)
         XCTAssertTrue(loaded.embedSubtitles)

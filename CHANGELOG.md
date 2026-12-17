@@ -8,6 +8,9 @@ Entries before _Unreleased_ were back-filled from git history.
 
 ## [Unreleased]
 
+### Added
+- **Chrome profile detection for X posts** uses the only profile with an unexpired X login cookie. Settings → Cookies shows the detected profiles and lets you turn detection off. With multiple matches or none, downloads keep the selected profile. Likes sync, other sites and explicit cookie files are unchanged.
+
 ### Fixed
 - **Unavailable X posts** now show how to check sign-in and offer a Settings shortcut, including for failures saved by earlier versions.
 

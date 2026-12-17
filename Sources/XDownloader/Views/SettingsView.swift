@@ -64,6 +64,10 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                 }
 
+                if manager.cookieBrowser == .chrome {
+                    ChromeXProfileSettings(manager: manager)
+                }
+
                 Text(
                     "yt-dlp and gallery-dl use cookies from the selected browser to access your X.com, Instagram and Threads sessions. Make sure you're logged in to the site in that browser. Threads needs its own sign-in at threads.com — an Instagram sign-in alone is not enough — and it is used only for posts Threads hides from logged-out visitors."
                 )
@@ -330,6 +334,39 @@ struct SettingsView: View {
 
     private static func formatSize(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+private struct ChromeXProfileSettings: View {
+    @ObservedObject var manager: DownloadManager
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var matches: [BrowserCookieProfile]?
+
+    var body: some View {
+        Toggle("Detect the Chrome profile for X posts", isOn: $manager.autoDetectXProfile)
+            .disabled(manager.cookiesFilePath != nil)
+            .onChange(of: manager.autoDetectXProfile) { manager.saveSettings() }
+
+        if manager.usesChromeXDetection {
+            Text(summary)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .task(id: scenePhase) {
+                    let profiles = await manager.chromeXProfiles()
+                    guard !Task.isCancelled else { return }
+                    matches = profiles
+                }
+        }
+    }
+
+    private var summary: String {
+        guard let matches else { return "Checking Chrome for X sign-ins…" }
+        if matches.isEmpty { return "No X sign-in detected. X posts will use the selected profile." }
+        if matches.count == 1, let profile = matches.first {
+            return "X posts will use \(profile.displayName). Likes sync and other sites use the selected profile."
+        }
+        let names = matches.map(\.displayName).formatted(.list(type: .and))
+        return "X sign-ins detected in \(names). Select the profile you want to use above."
     }
 }
 

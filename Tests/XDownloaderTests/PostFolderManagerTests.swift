@@ -49,6 +49,72 @@ final class PostFolderManagerTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    // MARK: - Chrome profiles
+
+    func testXVideoAndPhotoSweepUseTheOnlySignedInProfile() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 42")
+        XCTAssertTrue(try XCTUnwrap(runs(galleryDlArguments).first).contains("videos=false"))
+    }
+
+    func testXPhotoFallbackUsesTheSameSignedInProfileAsYtDlp() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 42", photoOnly: true)
+        XCTAssertFalse(try XCTUnwrap(runs(galleryDlArguments).first).contains("videos=false"))
+    }
+
+    func testMultipleXSignInsKeepTheSelectedProfile() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 7", detected: ["Default", "Profile 7"])
+    }
+
+    func testNoXSignInKeepsTheSelectedProfile() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 7", detected: [])
+    }
+
+    func testDisablingXDetectionKeepsTheSelectedProfile() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 7", disableDetection: true)
+    }
+
+    func testAnExplicitCookiesFileTakesPrecedenceForBothTools() async throws {
+        let file = root.appendingPathComponent("cookies.txt")
+        try Data().write(to: file)
+        try await checkChromeCookies(expectedBrowser: nil, cookiesFile: file.path)
+    }
+
+    func testYouTubeKeepsTheSelectedProfile() async throws {
+        try await checkChromeCookies(expectedBrowser: "chrome:Profile 7", otherLink: "https://youtu.be/synthetic01")
+    }
+
+    private func checkChromeCookies(
+        expectedBrowser: String?, photoOnly: Bool = false, disableDetection: Bool = false,
+        cookiesFile: String? = nil, otherLink: String? = nil, detected: [String] = ["Profile 42"]
+    ) async throws {
+        let manager = try makeManager(
+            ytDlp: photoOnly ? findsNoVideo : savesVideo,
+            galleryDl: photoOnly ? postRun(stem: stem) : photoPass(photos: 1),
+            chromeXProfiles: {
+                if disableDetection || cookiesFile != nil || otherLink != nil {
+                    XCTFail("This download should skip Chrome profile discovery")
+                }
+                return detected.map { BrowserCookieProfile(id: $0, displayName: "Synthetic X") }
+            })
+        manager.cookieBrowser = .chrome
+        manager.cookieBrowserProfile = "Profile 7"
+        manager.cookiesFilePath = cookiesFile
+        if disableDetection { manager.autoDetectXProfile = false }
+
+        manager.capture(text: otherLink ?? link, source: .field)
+        try await waitUntil("the download finished") { self.history.count() == 1 }
+        XCTAssertEqual(manager.items.first?.status, .completed)
+        XCTAssertEqual(manager.cookieBrowserProfile, "Profile 7")
+        let videoRuns = try runs(ytDlpArguments)
+        let galleryRuns = try runs(galleryDlArguments)
+        XCTAssertEqual(videoRuns.count, 1)
+        XCTAssertEqual(galleryRuns.count, otherLink == nil ? 1 : 0)
+        for args in videoRuns + galleryRuns {
+            XCTAssertEqual(value(after: "--cookies-from-browser", in: args), expectedBrowser)
+            XCTAssertEqual(value(after: "--cookies", in: args), cookiesFile)
+        }
+    }
+
     // MARK: - A mixed post
 
     func testTheVideoFollowsItsPhotosIntoThePostsFolder() async throws {
@@ -775,7 +841,10 @@ final class PostFolderManagerTests: XCTestCase {
 
     /// `queue` names a saved queue to share with another manager, as the
     /// next launch does.
-    private func makeManager(ytDlp: String, galleryDl: String, queue: URL? = nil) throws -> DownloadManager {
+    private func makeManager(
+        ytDlp: String, galleryDl: String, queue: URL? = nil,
+        chromeXProfiles: @escaping @Sendable () async -> [BrowserCookieProfile] = { [] }
+    ) throws -> DownloadManager {
         let ytDlpScript = root.appendingPathComponent("yt-dlp")
         let galleryDlScript = root.appendingPathComponent("gallery-dl")
         let ytDlpHeader = """
@@ -840,7 +909,8 @@ final class PostFolderManagerTests: XCTestCase {
             settingsStore: SettingsStore(defaults: try XCTUnwrap(UserDefaults(suiteName: "post-folder-\(UUID().uuidString)"))),
             likesSyncStore: LikesSyncStore(directory: root.appendingPathComponent("stores")),
             galleryDlPathProvider: { galleryDlScript.path },
-            ytDlpPathProvider: { ytDlpScript.path })
+            ytDlpPathProvider: { ytDlpScript.path },
+            chromeXProfiles: chromeXProfiles)
         manager.outputDirectory = downloads
         if queue == nil { XCTAssertEqual(manager.items.count, 0) }
         return manager
