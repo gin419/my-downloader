@@ -179,6 +179,18 @@ final class GalleryDlErrorMappingTests: XCTestCase {
         }
     }
 
+    func testUnavailableMappingIsSpecificToTheBareTwitterError() {
+        let line = "[twitter][error] 'Unavailable'"
+        XCTAssertEqual(failureMessage(for: line, url: "https://www.instagram.com/p/abc/"), line)
+        for other in [
+            "[instagram][error] 'Unavailable'",
+            "[twitter][error] HttpError: 503 Service Unavailable",
+            "[twitter][error] 'Unavailable' while fetching the thumbnail",
+        ] {
+            XCTAssertEqual(failureMessage(for: other), other)
+        }
+    }
+
     /// The X sign-in copy is gated to the twitter profile: an auth failure on
     /// another site must never tell the user to sign in to X. Instagram's
     /// 401-shaped line gets the generic sign-in copy instead (its login

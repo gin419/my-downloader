@@ -9,6 +9,12 @@ enum GalleryDlService {
     // one source of truth. None of these are empty-success failures: the
     // paths composing them never set `item.emptySuccessFailure`, so they
     // never trigger the one-shot auto-retry.
+    // gallery-dl also emits this for an age gate seen as a guest. It drops
+    // X's explanation, so don't infer that every such post is restricted.
+    static let unavailableTweetError = "[twitter][error] 'Unavailable'"
+    static let unavailableTweetMessage =
+        "X post unavailable. In Settings → Cookies, choose a browser profile signed in to X. "
+        + "If cookies.txt is set, update or clear it. Then Retry."
     static let nsfwTweetMessage =
         "This tweet is marked sensitive — export a cookies.txt file in Settings (browser cookies often can't unlock NSFW X media), then Retry."
     static let protectedTweetMessage =
@@ -68,6 +74,7 @@ enum GalleryDlService {
     /// `profileID` site-gates the X-specific sign-in copy: other sites get a
     /// generic sign-in message instead of being told to sign in to X.
     static func mappedErrorMessage(for line: String, profileID: String) -> String? {
+        if profileID == SiteRegistry.twitter.id, line == unavailableTweetError { return unavailableTweetMessage }
         if line.contains("NSFW Tweet") { return nsfwTweetMessage }
         if line.contains("Protected Tweet") || line.contains("Tweets are protected") {
             return protectedTweetMessage

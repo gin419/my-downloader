@@ -93,6 +93,12 @@ struct DownloadRowView: View {
 
             if item.status == .completed || isFailed || item.status == .paused {
                 actionRow
+                if item.status == .failed(GalleryDlService.unavailableTweetMessage) {
+                    Text(GalleryDlService.unavailableTweetMessage)
+                        .font(.system(size: 11))
+                        .foregroundColor(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -328,9 +334,16 @@ struct DownloadRowView: View {
                 .buttonStyle(.plain)
                 .foregroundColor(.blue)
 
-                let displayMsg = msg == DownloadStatus.externalRedirectSentinel ? "" : msg
-                if !displayMsg.isEmpty {
-                    Text(displayMsg)
+                if msg == GalleryDlService.unavailableTweetMessage {
+                    SettingsLink {
+                        Label("Settings…", systemImage: "gearshape")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundColor(.blue)
+                    .help("Under Cookies, check the browser profile or replace an outdated cookies.txt file.")
+                } else if !msg.isEmpty, msg != DownloadStatus.externalRedirectSentinel {
+                    Text(msg)
                         .font(.system(size: 11))
                         .foregroundColor(.red)
                         .lineLimit(1)

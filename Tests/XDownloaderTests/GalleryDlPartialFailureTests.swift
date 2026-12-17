@@ -201,6 +201,21 @@ final class GalleryDlRunExitTruthTests: XCTestCase {
         XCTAssertFalse(item.emptySuccessFailure, "files landed — this must not arm the auto-retry")
     }
 
+    func testUnavailableXPostOffersSignInEvenWithCachedGuestToken() async throws {
+        // gallery-dl only prints the guest-token request on the first attempt.
+        for guestLines in [["[twitter][info] Requesting guest token"], []] {
+            let item = try await run(
+                lines: guestLines + ["[twitter][error] 'Unavailable'"], exitCode: 4)
+
+            let message =
+                "X post unavailable. In Settings → Cookies, choose a browser profile signed in to X. "
+                + "If cookies.txt is set, update or clear it. Then Retry."
+            XCTAssertEqual(item.status, .failed(message))
+            XCTAssertEqual(item.firstToolError, message)
+            XCTAssertFalse(DownloadManager.shouldAutoRetryEmptySuccess(item))
+        }
+    }
+
     func testNoFileFailureKeepsTheSpecificError() async throws {
         let item = try await run(lines: [errorLine], exitCode: 4)
 
