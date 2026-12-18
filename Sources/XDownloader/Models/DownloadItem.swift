@@ -333,7 +333,14 @@ class DownloadItem: Identifiable, ObservableObject {
         self.addedAt = p.addedAt
         self.title = p.title
         self.progress = p.progress
-        self.status = p.status
+        // Earlier versions saved gallery-dl's bare error on the failed row.
+        if p.status == .failed(GalleryDlService.unavailableTweetError),
+            SiteRegistry.profile(for: p.url).id == SiteRegistry.twitter.id
+        {
+            self.status = .failed(GalleryDlService.unavailableTweetMessage)
+        } else {
+            self.status = p.status
+        }
         self.totalSize = p.totalSize
         self.outputPath = p.outputPath
         self.videoPath = p.videoPath

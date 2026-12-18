@@ -98,6 +98,20 @@ final class FxTwitterNoMediaTests: XCTestCase {
         XCTAssertTrue(item.emptySuccessFailure)
     }
 
+    func testUnavailablePostKeepsSignInGuidanceAfterFxTwitter404() async {
+        let body = Data(#"{"code":404,"message":"NOT_FOUND","tweet":null}"#.utf8)
+        StubProtocol.set(.init(status: 404, headers: [:], body: body), for: fxURL())
+        let item = DownloadItem(url: "https://x.com/someone/status/\(id)?a=example")
+        GalleryDlService.parseLine("[twitter][error] 'Unavailable'", item: item)
+
+        let finished = await FxTwitterService.run(item: item, outputDirectory: downloads, session: stubSession())
+
+        XCTAssertFalse(finished)
+        XCTAssertEqual(StubProtocol.requests(to: fxURL()).count, 1)
+        XCTAssertEqual(item.status, .failed(GalleryDlService.unavailableTweetMessage))
+        XCTAssertFalse(DownloadManager.shouldAutoRetryEmptySuccess(item))
+    }
+
     // MARK: - Helpers
 
     /// A tweet row as the tools leave it: failed with gallery-dl's empty

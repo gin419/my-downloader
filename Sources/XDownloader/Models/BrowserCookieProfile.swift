@@ -41,7 +41,7 @@ enum BrowserCookieProfileDiscovery {
 }
 
 extension CookieBrowser {
-    fileprivate var chromiumProfileRoot: String? {
+    var chromiumProfileRoot: String? {
         switch self {
         case .chrome:
             return "Library/Application Support/Google/Chrome"

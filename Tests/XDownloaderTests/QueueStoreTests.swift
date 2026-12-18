@@ -27,6 +27,16 @@ final class QueueStoreTests: XCTestCase {
         XCTAssertEqual(loaded.first?.title, "Uploader - Title")
     }
 
+    func testRestoringAnOldUnavailableTweetOffersTheSameRecoveryAsRetry() {
+        let raw = DownloadStatus.failed("[twitter][error] 'Unavailable'")
+        for url in ["https://x.com/u/status/123?a=example", "https://www.instagram.com/p/abc/"] {
+            let row = DownloadItem(url: url)
+            row.status = raw
+            let restored = DownloadItem(persisted: row.toPersisted())
+            XCTAssertEqual(restored.status, url.contains("x.com/") ? .failed(GalleryDlService.unavailableTweetMessage) : raw)
+        }
+    }
+
     func testPersistsAcrossInstances() {
         let dir = tempDir()
         QueueStore(directory: dir).save([DownloadItem(url: "https://youtu.be/x").toPersisted()])

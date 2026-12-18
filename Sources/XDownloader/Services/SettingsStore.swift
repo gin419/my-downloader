@@ -7,6 +7,7 @@ struct AppSettings {
     var outputDirectory: URL
     var cookieBrowser: CookieBrowser
     var cookieBrowserProfile: String
+    var autoDetectXProfile = true
     var cookiesFilePath: String?
     var cookiesFileBookmarkData: Data?
     var twitterHandle: String
@@ -36,6 +37,7 @@ struct SettingsStore {
         d.set(s.outputDirectory.absoluteString, forKey: "outputDirectory")
         d.set(s.cookieBrowser.rawValue, forKey: "cookieBrowser")
         d.set(s.cookieBrowserProfile, forKey: "cookieBrowserProfile")
+        d.set(s.autoDetectXProfile, forKey: "autoDetectXProfile")
         d.set(s.cookiesFilePath, forKey: "cookiesFilePath")
         d.set(s.twitterHandle, forKey: "twitterHandle")
         if let bm = s.cookiesFileBookmarkData {
@@ -66,6 +68,7 @@ struct SettingsStore {
         if let v = d.string(forKey: "outputDirectory"), let u = URL(string: v) { s.outputDirectory = u }
         if let r = d.string(forKey: "cookieBrowser"), let v = CookieBrowser(rawValue: r) { s.cookieBrowser = v }
         s.cookieBrowserProfile = d.string(forKey: "cookieBrowserProfile") ?? fallback.cookieBrowserProfile
+        s.autoDetectXProfile = d.object(forKey: "autoDetectXProfile") as? Bool ?? fallback.autoDetectXProfile
         if let p = d.string(forKey: "cookiesFilePath"), !p.isEmpty { s.cookiesFilePath = p } else { s.cookiesFilePath = nil }
         s.twitterHandle = d.string(forKey: "twitterHandle") ?? fallback.twitterHandle
         s.cookiesFileBookmarkData = d.data(forKey: "cookiesFileBookmarkData")

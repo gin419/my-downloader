@@ -17,6 +17,7 @@ class DownloadManager: ObservableObject {
     @Published var outputDirectory: URL
     @Published var cookieBrowser: CookieBrowser = .safari
     @Published var cookieBrowserProfile: String = ""
+    @Published var autoDetectXProfile = true
     @Published var cookiesFilePath: String? = nil  // display / last resolved path
     @Published var twitterHandle: String = ""
     @Published private(set) var likesAccessVerification: LikesAccessVerification = .idle
@@ -135,6 +136,7 @@ class DownloadManager: ObservableObject {
     private let likesProcessRunner: any LikesSyncProcessRunning
     private let galleryDlPathProvider: () -> String?
     private let ytDlpPathProvider: () -> String?
+    let chromeXProfiles: @Sendable () async -> [BrowserCookieProfile]
     /// What the Threads resolver fetches with. A seam for tests, like the
     /// two path providers above; the default keeps and sends no cookies.
     private let threadsSession: URLSession
@@ -161,6 +163,14 @@ class DownloadManager: ObservableObject {
         BrowserCookieProfileDiscovery.profiles(for: cookieBrowser)
     }
 
+    var usesChromeXDetection: Bool {
+        cookieBrowser == .chrome && autoDetectXProfile && cookiesFilePath == nil
+    }
+
+    private func downloadProfile(_ detectedXProfile: String?) -> String {
+        usesChromeXDetection ? (detectedXProfile ?? cookieBrowserProfile) : cookieBrowserProfile
+    }
+
     // MARK: - Init
 
     init(
@@ -179,9 +189,11 @@ class DownloadManager: ObservableObject {
         threadsSignedInTurn: ThreadsSignedInTurn? = nil,
         dmmSession: URLSession = DirectDownload.session,
         toolHealthMonitor: ToolHealthMonitor? = nil,
-        diagnosticsStore: DiagnosticsStore = .live
+        diagnosticsStore: DiagnosticsStore = .live,
+        chromeXProfiles: @escaping @Sendable () async -> [BrowserCookieProfile] = { await ChromeXSession.profiles() }
     ) {
         self.diagnosticsStore = diagnosticsStore
+        self.chromeXProfiles = chromeXProfiles
         // Records past their age or count are dropped at launch, off the
         // main actor, as well as after each write.
         Task.detached(priority: .background) { diagnosticsStore.prune() }
@@ -1476,6 +1488,7 @@ class DownloadManager: ObservableObject {
             outputDirectory: outputDirectory,
             cookieBrowser: cookieBrowser,
             cookieBrowserProfile: cookieBrowserProfile,
+            autoDetectXProfile: autoDetectXProfile,
             cookiesFilePath: cookiesFilePath,
             cookiesFileBookmarkData: cookieAccess.bookmarkForSaving,
             twitterHandle: persistedTwitterHandle,
@@ -1500,6 +1513,7 @@ class DownloadManager: ObservableObject {
         outputDirectory = s.outputDirectory
         cookieBrowser = s.cookieBrowser
         cookieBrowserProfile = s.cookieBrowserProfile
+        autoDetectXProfile = s.autoDetectXProfile
         cookiesFilePath = s.cookiesFilePath
         twitterHandle = s.twitterHandle
         if let bm = s.cookiesFileBookmarkData { cookieAccess.loadBookmark(bm) }
@@ -1924,11 +1938,26 @@ class DownloadManager: ObservableObject {
         // Neither is it for a site that is never sent cookies: nothing of
         // the login is read, granted or passed on for it.
         let sendsCookies = profile.usesYtDlp && profile.receivesBrowserCookies
+        // Keep one choice across this post's video, photo sweep and fallback.
+        // Never change the profile selected for Likes sync or other sites.
+        var detectedXProfile: String?
+        if sendsCookies, profile.id == SiteRegistry.twitter.id, usesChromeXDetection, ChromeXSession.isPost(item.toolLink) {
+            let matches = await chromeXProfiles()
+            guard stillInList(item) else { return }
+            if pausedItemIDs.remove(item.id) != nil {
+                item.status = .paused
+                saveQueue()
+                return
+            }
+            if matches.count == 1 { detectedXProfile = matches.first?.id }
+        }
         let cookies: (path: String?, granted: URL?) = sendsCookies ? resolveCookiesForDownload() : (nil, nil)
         var ytResult = ProcessResult(code: 0, wasSignal: false)
         let runYtDlp = { [self] () async -> ProcessResult in
             DiagnosticTrail.current?.step("yt-dlp")
-            return await startYtDlp(item, found: found, subtitleLanguage: effectiveSubtitleLanguage, cookiesFile: cookies.path)
+            return await startYtDlp(
+                item, found: found, subtitleLanguage: effectiveSubtitleLanguage, cookiesFile: cookies.path,
+                detectedXProfile: detectedXProfile)
         }
         if sendsCookies {
             await cookieAccess.withScope(for: item.id, file: cookies.path, grantedURL: cookies.granted) {
@@ -1994,7 +2023,7 @@ class DownloadManager: ObservableObject {
             // intermediates were seen (or refresh the title off the final path).
             YtDlpService.ensureFinalMediaCounts(item)
             if let resolvedTitle { item.title = resolvedTitle }
-            await runImageSweepIfNeeded(item)
+            await runImageSweepIfNeeded(item, detectedXProfile: detectedXProfile)
             if cookieSaveOnlyFailure { surfaceCookieSaveFeedback() }
             // The clip is in; a work page's pictures follow it, and settle
             // the row.
@@ -2053,7 +2082,7 @@ class DownloadManager: ObservableObject {
                     continue
                 }
                 ranFallback = true
-                await runGalleryDlFallback(item, executablePath: gdlPath)
+                await runGalleryDlFallback(item, executablePath: gdlPath, detectedXProfile: detectedXProfile)
             case .fxTwitter:
                 guard case .failed = item.status else { continue }  // only as a rescue
                 ranFallback = true
@@ -2194,7 +2223,7 @@ class DownloadManager: ObservableObject {
     /// there is none. Stop and the row's ✕ reach the process through
     /// `activeProcesses`.
     private func startYtDlp(
-        _ item: DownloadItem, found: URL?, subtitleLanguage: SubtitleLanguage, cookiesFile: String?
+        _ item: DownloadItem, found: URL?, subtitleLanguage: SubtitleLanguage, cookiesFile: String?, detectedXProfile: String? = nil
     ) async -> ProcessResult {
         // Without a post folder found, the row's own folder is a work
         // page's, settled by its resolver before the run.
@@ -2210,7 +2239,7 @@ class DownloadManager: ObservableObject {
             subtitleLanguage: subtitleLanguage,
             embedSubtitles: embedSubtitles,
             cookieBrowser: cookieBrowser,
-            cookieBrowserProfile: cookieBrowserProfile,
+            cookieBrowserProfile: downloadProfile(detectedXProfile),
             cookiesFile: cookiesFile
         )
 
@@ -2235,7 +2264,7 @@ class DownloadManager: ObservableObject {
     /// A Pause pressed during the sweep only stops the sweep — the video
     /// already landed, so the row completes; the stale pause request must be
     /// consumed here or the item's NEXT run would misread it as a pause.
-    private func runImageSweepIfNeeded(_ item: DownloadItem) async {
+    private func runImageSweepIfNeeded(_ item: DownloadItem, detectedXProfile: String? = nil) async {
         // Audio-only is an explicit opt-out of visual media: sweeping would
         // download photos the user didn't ask for and recomputeMediaCategory
         // would overwrite the explicitly-set .audio category.
@@ -2282,7 +2311,7 @@ class DownloadManager: ObservableObject {
                 outputDirectory: root,
                 folderMode: folderMode,
                 cookieBrowser: cookieBrowser,
-                cookieBrowserProfile: cookieBrowserProfile,
+                cookieBrowserProfile: downloadProfile(detectedXProfile),
                 cookiesFile: cookies.path,
                 register: { [weak self] p in self?.activeProcesses[item.id] = p },
                 unregister: { [weak self] in self?.activeProcesses.removeValue(forKey: item.id) }
@@ -2385,7 +2414,7 @@ class DownloadManager: ObservableObject {
     /// Resets yt-dlp's partial state, then runs the gallery-dl fallback (a
     /// Process — pause kills it via `activeProcesses`). On return `item.status`
     /// is `.completed` or `.failed`.
-    private func runGalleryDlFallback(_ item: DownloadItem, executablePath: String) async {
+    private func runGalleryDlFallback(_ item: DownloadItem, executablePath: String, detectedXProfile: String? = nil) async {
         item.status = .fetching
         item.resetForReattempt()
 
@@ -2405,7 +2434,7 @@ class DownloadManager: ObservableObject {
                 outputDirectory: outputDirectory,
                 folderMode: folderMode,
                 cookieBrowser: cookieBrowser,
-                cookieBrowserProfile: cookieBrowserProfile,
+                cookieBrowserProfile: downloadProfile(detectedXProfile),
                 cookiesFile: cookies.path,
                 register: { [weak self] p in self?.activeProcesses[item.id] = p },
                 unregister: { [weak self] in self?.activeProcesses.removeValue(forKey: item.id) }
